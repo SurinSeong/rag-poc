@@ -8,16 +8,48 @@
 
 ## 1. Clone과 환경 준비
 
-저장소를 clone하고 `requirements.txt`가 있는 폴더에서 실행하세요. Python 3.11을 사용합니다. Node.js, Docker, 별도 Qdrant 서버는 필요하지 않습니다.
+저장소를 clone하고 `requirements.txt`가 있는 폴더에서 실행하세요. `uv`로 Python 3.11 가상환경을 만들고 의존성을 설치합니다. Node.js, Docker, 별도 Qdrant 서버는 필요하지 않습니다.
+
+먼저 `uv --version`으로 설치 여부를 확인하세요. 없다면 [uv 공식 설치 안내](https://docs.astral.sh/uv/getting-started/installation/)에 따라 설치한 뒤 터미널을 다시 엽니다.
+
+macOS / Linux:
 
 ```bash
-python3.11 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python prepare_model.py
+uv venv --python 3.11
+source .venv/bin/activate
+uv pip install -r requirements.txt
+python prepare_model.py
 mkdir -p data
 ```
 
-Windows PowerShell에서는 가상환경 생성에 `py -3.11 -m venv .venv`, 이후 `.venv/bin/python` 대신 `.venv\Scripts\python.exe`를 사용하고 `mkdir data`로 자료 폴더를 만듭니다.
+Windows PowerShell:
+
+```powershell
+uv venv --python 3.11
+.\.venv\Scripts\Activate.ps1
+uv pip install -r requirements.txt
+python prepare_model.py
+New-Item -ItemType Directory -Force data | Out-Null
+```
+
+`uv venv`는 프로젝트의 `.venv/`에 가상환경을 만듭니다. 요청한 Python 3.11이 없으면 uv가 다운로드하므로 네트워크가 필요합니다. 이미 이 프로젝트의 `.venv`가 준비돼 있다면 생성 명령을 건너뛰고 활성화·패키지 설치부터 진행하세요.
+
+이 저장소는 `requirements.txt`로 의존성을 관리하므로 `uv sync` 대신 **`uv pip install -r requirements.txt`**를 사용합니다. `uv pip`는 uv의 패키지 설치 인터페이스이므로 가상환경 안에 pip를 별도로 설치할 필요가 없습니다. [uv 가상환경 안내](https://docs.astral.sh/uv/pip/environments/)
+
+이후 명령의 `python`은 **활성화한 `.venv`의 Python**을 의미합니다. 새 터미널을 열 때마다 위의 활성화 명령을 다시 실행하세요. 아래 명령으로 사용 중인 Python 경로를 확인할 수 있습니다.
+
+```bash
+python -c "import sys; print(sys.executable)"
+```
+
+Windows에서 가상환경 활성화가 실행 정책에 의해 차단되면 활성화 없이 다음처럼 실행할 수 있습니다. 이 경우 이후 안내의 `python`도 `.\.venv\Scripts\python.exe`로 바꿔 사용하세요.
+
+```powershell
+uv pip install --python .\.venv\Scripts\python.exe -r requirements.txt
+.\.venv\Scripts\python.exe prepare_model.py
+```
+
+실습을 마친 후에는 서버 터미널에서 Ctrl+C로 앱을 종료하고, `deactivate`로 가상환경을 비활성화합니다.
 
 최초 모델 다운로드에는 네트워크가 필요합니다. 모델은 약 113MiB, 토크나이저는 약 16MiB이며 SHA256 검증 후 `.models/`에 저장합니다. 이후 임베딩과 검색은 CPU에서 로컬로 실행합니다. PyTorch는 사용하지 않습니다.
 
@@ -27,15 +59,15 @@ Windows PowerShell에서는 가상환경 생성에 `py -3.11 -m venv .venv`, 이
 
 외부 공유용 가상 정책인 [examples/mock-service-policy.md](examples/mock-service-policy.md)를 제공합니다. 데모 영상에서 사용한 샘플랩 워크보드 정책이며, 실제 회사·고객·내부 시스템과 무관합니다. `examples/`는 Git에 포함하고, 실행용 복사본과 DB가 들어가는 `data/`는 계속 제외합니다.
 
-1절의 환경 준비를 마친 뒤, **새로 clone한 저장소의 비어 있는 `data/`**에 예제를 복사하고 실행하세요.
+1절에서 만든 가상환경을 활성화한 상태로, **새로 clone한 저장소의 비어 있는 `data/`**에 예제를 복사하고 실행하세요.
 
 macOS / Linux:
 
 ```bash
 mkdir -p data
 cp -n examples/mock-service-policy.md data/mock-service-policy.md
-.venv/bin/python ingest.py
-.venv/bin/python -m streamlit run app.py
+python ingest.py
+python -m streamlit run app.py
 ```
 
 Windows PowerShell:
@@ -45,8 +77,8 @@ New-Item -ItemType Directory -Force data | Out-Null
 if (-not (Test-Path data/mock-service-policy.md)) {
     Copy-Item examples/mock-service-policy.md data/mock-service-policy.md
 }
-.\.venv\Scripts\python.exe ingest.py
-.\.venv\Scripts\python.exe -m streamlit run app.py
+python ingest.py
+python -m streamlit run app.py
 ```
 
 http://127.0.0.1:8501 에서 다음 질문으로 실습할 수 있습니다.
@@ -110,7 +142,7 @@ Markdown에는 제목, 기준일과 구버전·확인 필요 표시를 명시하
 ## 3. 벡터 DB 만들기
 
 ```bash
-.venv/bin/python ingest.py
+python ingest.py
 ```
 
 문서를 청크로 나누고 E5로 임베딩한 뒤 `data/processed/qdrant/`에 저장합니다. 변경이 없으면 인덱스를 재사용하고, 변경이 있으면 새 컬렉션을 만든 후 활성 인덱스를 전환합니다. 예전 컬렉션은 자동 삭제하지 않으므로 반복 실습 시 디스크 사용량이 늘 수 있습니다.
@@ -120,7 +152,7 @@ Markdown에는 제목, 기준일과 구버전·확인 필요 표시를 명시하
 ## 4. API 키 없이 검색 실습
 
 ```bash
-.venv/bin/python -m streamlit run app.py
+python -m streamlit run app.py
 ```
 
 http://127.0.0.1:8501 에서 기본값인 **검색만 · API 키 불필요**를 선택합니다. 위 가상 예시로는 “고객 지원은 언제 이용할 수 있나요?”라고 질문할 수 있습니다. 검색된 원문·제목 경로·파일명·유사도 점수를 확인하세요. 유사도 점수는 정답 확률이 아닙니다.
@@ -128,8 +160,8 @@ http://127.0.0.1:8501 에서 기본값인 **검색만 · API 키 불필요**를 
 터미널에서도 검색할 수 있습니다.
 
 ```bash
-.venv/bin/python rag.py "고객 지원은 언제 이용할 수 있나요?" --search-only
-.venv/bin/python rag.py "예전 지원 시간은 언제였나요?" --search-only --include-historical
+python rag.py "고객 지원은 언제 이용할 수 있나요?" --search-only
+python rag.py "예전 지원 시간은 언제였나요?" --search-only --include-historical
 ```
 
 임베딩은 문서와 질문에 같은 E5 모델을 사용합니다. 문서에는 `passage:`, 질문에는 `query:` 접두사를 붙이고 평균 풀링 후 벡터를 정규화합니다. 검색은 Qdrant 코사인 유사도로 상위 5개 청크를 반환합니다. 한 파일에서도 여러 청크를 검색합니다.
@@ -149,7 +181,7 @@ http://127.0.0.1:8501 에서 기본값인 **검색만 · API 키 불필요**를 
 화면에서 **검색 + Claude 답변**으로 변경해 질문하거나 다음 명령을 실행합니다. 실제 API 호출 비용이 발생합니다.
 
 ```bash
-.venv/bin/python rag.py "고객 지원은 언제 이용할 수 있나요?"
+python rag.py "고객 지원은 언제 이용할 수 있나요?"
 ```
 
 응답에는 요약과 근거 ID가 포함되며, QA 방법을 요청하면 제안 점검 항목·검사 방법·기대 결과를 생성합니다. 미확정·충돌 내용은 `needs_confirmation`, 근거가 없으면 `insufficient`로 구분하도록 지시합니다. 프로그램은 실제 검색 결과에 존재하는 인용 ID만 허용합니다. 인용 ID 검증이 내용의 사실 정확성까지 보장하지는 않습니다.
@@ -171,8 +203,8 @@ http://127.0.0.1:8501 에서 기본값인 **검색만 · API 키 불필요**를 
 ## 7. 테스트와 본인 평가셋
 
 ```bash
-.venv/bin/python -m pip install -r requirements-dev.txt
-.venv/bin/python -m pytest -q
+uv pip install -r requirements-dev.txt
+python -m pytest -q
 ```
 
 기본 테스트는 가상 자료를 사용하며 실제 회사 정책을 포함하지 않습니다. 모델이나 로컬 인덱스가 없으면 해당 통합 테스트만 건너뜁니다.
@@ -186,9 +218,9 @@ http://127.0.0.1:8501 에서 기본값인 **검색만 · API 키 불필요**를 
 ```
 
 ```bash
-.venv/bin/python evaluate.py
+python evaluate.py
 # 선택: Claude API 호출 비용 발생
-.venv/bin/python evaluate.py --live
+python evaluate.py --live
 ```
 
 평가는 상위 청크에 기대 문자열이 포함되는지 측정합니다. 답변 사실 정확도 전체를 평가하지는 않습니다. 결과·질문·원문 인용은 `data/results/`에 저장되며 Git에서 제외됩니다. 단일 파일 실습에서는 출처 파일명만 맞추는 대신 정답 조항을 확인해야 합니다.
