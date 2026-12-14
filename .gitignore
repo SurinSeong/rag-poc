@@ -1,0 +1,42 @@
+# Private inputs, vector DB, indexes, queries and results
+/data/
+/eval/
+# Secrets (keep only the blank example)
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+*.pem
+*.key
+# Environments, models and caches
+.venv/
+venv/
+.models/
+.cache/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+*.onnx
+*.npy
+*.npz
+*.sqlite
+*.sqlite3
+*.db
+.coverage
+htmlcov/
+# Local captures, recordings and generated reports
+recordings/
+screenshots/
+reports/
+logs/
+*.log
+*.mp4
+*.mov
+*.webm
+docs/app-preview.png
+docs/evaluation-summary.json
+docs/screenshots/
+# Editor / OS files
+.DS_Store
+.idea/
+.vscode/
