@@ -133,15 +133,22 @@ def run(question, role, *, models=None, store=None):
         feedback = ""
         for attempt in range(2):
             stage = "draft" if attempt == 0 else "revise"
+            failure_stage = stage
+            evaluation_call_start = None
             try:
                 request = payload if attempt == 0 else {**payload, "draft": item["draft"], "feedback": feedback}
                 draft = call(stage, request)
                 # 인용 ID가 잘못되면 Claude에 전달하지 않고 서버 판정 실패로 처리합니다.
+                failure_stage = "source_validation"
                 validate_draft(draft, topic, evidence)
                 item["draft" if attempt == 0 else "revision"] = deepcopy(draft)
+                failure_stage = "evaluate"
+                evaluation_call_start = len(result["calls"])
                 evaluation = call("evaluate", {**payload, "draft": draft})
+                failure_stage = "evaluation_validation"
                 validate_evaluation(evaluation, topic)
-                item["evaluations"].append({"attempt": attempt + 1, **evaluation})
+                item["evaluations"].append({"attempt": attempt + 1, **evaluation,
+                    "evaluation_attempted": True, "failure_stage": None if evaluation["passed"] else "evaluate"})
                 if evaluation["passed"]:
                     item.update(status="passed", answer=draft["answer"],
                                 sources=[e for e in evidence if e["id"] in draft["source_ids"]])
@@ -149,8 +156,12 @@ def run(question, role, *, models=None, store=None):
                 feedback = evaluation["feedback"] or "근거와 질문, 출처를 다시 확인하세요."
             except ValueError:
                 feedback = "생성 또는 평가 JSON/출처를 검증할 수 없습니다. 허용된 근거만 사용하세요."
+                evaluation_attempted = evaluation_call_start is not None and len(result["calls"]) > evaluation_call_start
+                if failure_stage == "evaluate" and not evaluation_attempted:
+                    failure_stage = "evaluation_input_validation"
                 item["evaluations"].append({"attempt": attempt + 1, "passed": False,
-                                            "error": "평가 불가", "feedback": feedback})
+                    "evaluation_attempted": evaluation_attempted, "failure_stage": failure_stage,
+                    "error": "평가 불가" if evaluation_attempted else "답변 생성/출처 검증 불가", "feedback": feedback})
             if attempt == 1:
                 item.update(status="held", message="수정 후에도 평가를 통과하지 못해 보류했습니다.")
         # 보류된 초안은 최종 답변으로 노출하지 않습니다. 디버그 화면에는 평가만 제공합니다.

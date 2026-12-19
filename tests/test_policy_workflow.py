@@ -298,3 +298,99 @@ def test_long_hr_section_is_split_without_blocking_guest(monkeypatch, tmp_path):
     assert result["items"][0]["status"] == "passed" and "30분" in result["items"][0]["answer"]
     assert "mock-hr-policy.md" not in json.dumps(spy.requests)
     assert result["unauthorized_document_exposures"] == 0
+
+@pytest.mark.parametrize("failure_stage,evaluation_attempted", [
+    ("draft", False), ("source_validation", False), ("evaluate", True), ("evaluation_validation", True)])
+def test_failure_phase_and_evaluator_denominators(monkeypatch, failure_stage, evaluation_attempted):
+    import evaluate_policy
+    class Failing(Spy):
+        def call(self, stage, payload):
+            if failure_stage == "draft" and stage in ("draft", "revise"):
+                raise TimeoutError("generation unavailable")
+            if failure_stage == "evaluate" and stage == "evaluate":
+                raise TimeoutError("evaluation unavailable")
+            response = super().call(stage, payload)
+            if failure_stage == "source_validation" and stage in ("draft", "revise"):
+                response["source_ids"] = ["unknown:1"]
+            if failure_stage == "evaluation_validation" and stage == "evaluate":
+                response["answer_relevant"] = False  # passed=true와 모순인 평가
+            return response
+    result = run("복구", "employee", models=Failing(), store=MemoryStore())
+    events = result["items"][0]["evaluations"]
+    assert result["items"][0]["status"] == "held"
+    assert all(e["evaluation_attempted"] is evaluation_attempted for e in events)
+    assert events[0]["failure_stage"] == failure_stage
+    assert events[1]["failure_stage"] == ("revise" if failure_stage == "draft" else failure_stage)
+    monkeypatch.setattr(evaluate_policy, "run", lambda *args, **kw: result)
+    report = evaluate_policy.evaluate(cases=[{"id":"failure","role":"employee","question":"복구","topics":["A"],"answers":{"A":["14일"]}}])
+    for field in ("first_evaluation_pass_rate", "post_revision_pass_rate"):
+        assert report[field]["denominator"] == int(evaluation_attempted)
+        assert report[field]["value"] == (0 if evaluation_attempted else None)
+    assert sum(report["failure_counts"].values()) == 2
+    assert report["cases"][0]["failures"][0]["failure_stage"] == failure_stage
+
+def test_generation_failure_then_successful_revision_is_not_a_first_evaluation(monkeypatch):
+    import evaluate_policy
+    class FirstGenerationFails(Spy):
+        def call(self, stage, payload):
+            if stage == "draft":
+                raise TimeoutError("generation unavailable")
+            return super().call(stage, payload)
+    result = run("복구", "employee", models=FirstGenerationFails(), store=MemoryStore())
+    assert result["items"][0]["status"] == "passed"
+    monkeypatch.setattr(evaluate_policy, "run", lambda *args, **kw: result)
+    report = evaluate_policy.evaluate(cases=[{"id":"recovery","role":"employee","question":"복구","topics":["A"],"answers":{"A":["14일"]}}])
+    assert report["first_evaluation_pass_rate"]["denominator"] == 0
+    assert report["post_revision_pass_rate"] == {"value":1.0,"numerator":1,"denominator":1}
+    assert report["cases"][0]["correct"]
+
+def test_failed_revision_does_not_count_as_claude_reevaluation(monkeypatch):
+    import evaluate_policy
+    class RevisionFails(Spy):
+        def call(self, stage, payload):
+            if stage == "revise":
+                raise TimeoutError("revision unavailable")
+            return super().call(stage, payload)
+    result = run("급여", "hr", models=RevisionFails(), store=MemoryStore())
+    monkeypatch.setattr(evaluate_policy, "run", lambda *args, **kw: result)
+    report = evaluate_policy.evaluate(cases=[{"id":"revision-failed","role":"hr","question":"급여","topics":["B"],"answers":{"B":["20일"]}}])
+    assert report["first_evaluation_pass_rate"] == {"value":0.0,"numerator":0,"denominator":1}
+    assert report["post_revision_pass_rate"]["denominator"] == 0
+    assert report["failure_counts"] == {"evaluate":1,"revise":1}
+
+def test_korean_evaluation_questions_with_non_utf8_default(monkeypatch, tmp_path):
+    from pathlib import Path
+    import evaluate_policy
+    case = {"id":"한글 질문","role":"employee","question":"복구 기간은?","topics":["A"],"answers":{"A":["14일"]}}
+    (tmp_path / "examples").mkdir()
+    (tmp_path / "examples/policy-test-questions.json").write_text(json.dumps([case], ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(evaluate_policy, "ROOT", tmp_path)
+    original = Path.read_text
+    def non_utf8_default(path, encoding=None, errors=None):
+        return original(path, encoding=encoding or "cp949", errors=errors)
+    monkeypatch.setattr(Path, "read_text", non_utf8_default)
+    questions = []
+    def memory_run(question, role, **kwargs):
+        questions.append(question)
+        return run(question, role, models=Spy(), store=MemoryStore())
+    monkeypatch.setattr(evaluate_policy, "run", memory_run)
+    report = evaluate_policy.evaluate()
+    assert questions == ["복구 기간은?"] and report["cases"][0]["correct"]
+
+def test_evaluation_input_block_is_not_a_claude_call(monkeypatch):
+    import evaluate_policy
+    class ForbiddenAnswer(Spy):
+        def call(self, stage, payload):
+            response = super().call(stage, payload)
+            if stage == "draft":
+                response["answer"] += " examples/mock-hr-policy.md"
+            return response
+    spy = ForbiddenAnswer()
+    result = run("복구", "employee", models=spy, store=MemoryStore())
+    event = result["items"][0]["evaluations"][0]
+    assert event["failure_stage"] == "evaluation_input_validation" and not event["evaluation_attempted"]
+    assert not any(stage == "evaluate" for stage, _ in spy.requests)
+    monkeypatch.setattr(evaluate_policy, "run", lambda *args, **kw: result)
+    report = evaluate_policy.evaluate(cases=[{"id":"blocked","role":"employee","question":"복구","topics":["A"],"answers":{"A":["14일"]}}])
+    assert report["first_evaluation_pass_rate"]["denominator"] == 0
+    assert report["post_revision_pass_rate"]["denominator"] == 0

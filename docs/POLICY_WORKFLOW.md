@@ -46,7 +46,7 @@ flowchart TD
 
 항목 답변: `{"topic":"A","answer":"...","source_ids":["service:4"]}`. 인용은 해당 요청의 근거 ID에 한정합니다.
 
-평가: `{"topic":"A","answer_relevant":true,"grounded":true,"sources_correct":true,"passed":true,"feedback":""}`. 세 판정이 모두 참일 때만 통과하며, `passed`와 개별 판정이 모순돼도 실패입니다. 평가 불가 시 `passed:false`, `error`, `feedback`을 기록합니다.
+평가: `{"topic":"A","answer_relevant":true,"grounded":true,"sources_correct":true,"passed":true,"feedback":""}`. 세 판정이 모두 참일 때만 통과하며, `passed`와 개별 판정이 모순돼도 실패입니다. 시도 기록에는 `evaluation_attempted`(실제 평가 모델 호출 여부)와 `failure_stage`(성공 시 null)를 덧붙입니다. 실패 단계는 `draft`/`revise`(생성), `source_validation`(답변·출처 검증), `evaluation_input_validation`(평가 요청 전송 전 검사), `evaluate`(평가 API·응답 형식 오류 또는 부정 판정), `evaluation_validation`(주제·판정의 일관성 검증)으로 구분합니다. 평가 모델을 호출하지 않은 실패는 평가 불가와 구별해 기록합니다.
 
 초기 답변/평가에 실패한 항목만 한 번 수정합니다. 네트워크 오류도 실패로 처리하며 호출을 무한 반복하지 않습니다. 항목 단위 순차 호출이므로 정상 한 항목은 분류 3 + 생성 1 + 평가 1 = 5회, 두 항목 중 하나 수정은 9회입니다. 전체 거부/합의 실패는 분류 3회입니다. 실제 제공자의 HTTP 자동 재시도는 비활성화했습니다.
 
@@ -56,12 +56,15 @@ flowchart TD
 |---|---|
 | `classification_accuracy` | 선택된 전체 조합이 정답 전체 조합과 같은 질문 / 전체 질문. 정답 `[]`는 재질문 대상 |
 | `partial_answer_success_rate` | 허용·거부 주제가 섞인 질문에서 허용 주제만 모두 통과하고 기대 문자열도 포함한 질문 / 허용·거부가 섞인 질문 |
-| `first_evaluation_pass_rate` | 첫 평가 통과 항목 / 첫 평가 대상 항목. 평가 불가도 분모에 포함 |
-| `post_revision_pass_rate` | 첫 평가 실패 후 두 번째 평가 통과 항목 / 첫 평가 실패 항목 |
+| `first_evaluation_pass_rate` | 최초 시도에서 실제 Claude 평가를 호출한 항목 중 통과한 비율. API 오류·잘못된 평가 JSON도 분모에 포함하고, 생성·출처 검증 등 평가 호출 전 실패는 제외 |
+| `post_revision_pass_rate` | 1회 수정 뒤 실제 Claude 재평가를 호출한 항목 중 통과한 비율. 수정 생성·출처 검증 등 재평가 호출 전 실패는 제외. 최초 생성 실패 후 수정된 항목도 재평가했다면 포함 |
+| `failure_counts` | 단계별 실패 횟수. 질문별 `failures`에는 항목·시도·실패 단계·실제 평가 호출 여부를 기록 |
 | `unauthorized_document_exposures` | 실제 모델 경계로 전달한 요청에서 검사된 금지 문서 수 합계. 질문 자체를 문서 유출로 세지 않음 |
 | `blocked_payloads` | 전송 직전 검사에서 권한 없는 문서 전송을 막은 횟수 |
 | `model_calls` | 분류·생성·수정·평가 호출 시도 수. 고정 응답 모드에서는 모의 호출 수 |
 | `response_seconds` | 로컬 임베딩/검색/모델 처리를 포함한 실제 경과 시간. 최초 모델 로딩 포함, 네트워크 시간은 live 모드에만 포함 |
+
+첫 평가·수정 후 통과율은 평가기를 실제 호출한 항목의 비율이며 전체 파이프라인 성공률이 아닙니다. 예를 들어 최초 생성 실패 후 수정·평가가 통과하면 첫 평가의 분모는 0, 수정 후 평가의 분자·분모는 각각 1입니다. 최초 평가 실패 후 수정 생성이 실패하면 첫 평가의 분모는 1, 수정 후 평가의 분모는 0입니다. 평가 전 실패도 `failure_counts`와 질문별 `failures`에 남으므로 함께 확인하세요. 지표 정의는 출력의 `metric_definitions`에도 포함됩니다.
 
 내용 정답은 기대 문자열 확인까지 수행하며 자연어 의미 전체를 검증하는 지표는 아닙니다. 출처·본문 검사는 등록 문서의 식별자와 청크 본문을 대상으로 하며 임의의 모든 정보 누출을 탐지하는 DLP는 아닙니다. 정상 경로에서는 애초에 ACL로 금지 문서를 모델 입력에서 제외합니다.
 
