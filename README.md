@@ -1,4 +1,79 @@
-# 내 자료로 만드는 RAG PoC
+# 역할별 정책 RAG PoC
+
+공개 가능한 가상 정책으로 **3회 분류 투표 → 서버 권한 필터 → OpenAI 답변 → Claude 평가 → 실패 항목 1회 수정**을 실습합니다. Python, E5-small INT8 ONNX, Qdrant 로컬 DB를 사용합니다. 기본 고정 응답 모드는 API 키와 외부 모델 호출 없이 실행됩니다.
+
+### 빠른 실행 · uv
+
+저장소 루트에서 실행합니다. 최초 환경·임베딩 모델 준비에는 다운로드가 필요합니다.
+
+```bash
+uv venv --python 3.11
+source .venv/bin/activate
+uv pip install -r requirements.txt
+python prepare_model.py
+python -m streamlit run app.py --server.address 127.0.0.1 --server.port 8000
+```
+
+Windows PowerShell에서는 활성화를 `.\.venv\Scripts\Activate.ps1`로 바꿉니다. uv 설치·활성화 문제는 아래 환경 준비 안내를 참고하세요. 접속: **http://127.0.0.1:8000**. 종료: 서버 터미널에서 Ctrl+C.
+
+`examples/`의 세 문서만 자동 인덱싱하며 `data/`의 기존 회사 자료는 읽지 않습니다. DB는 Git에서 제외되는 `data/processed/access-demo-qdrant/`에 생성합니다. 문서/ACL 내용이 바뀌면 다음 요청에서 새 컬렉션을 만듭니다. 사용하지 않는 과거 컬렉션은 자동 삭제하지 않습니다. 로컬 Qdrant 파일 잠금 때문에 앱 사용 중 별도 평가 프로세스를 동시에 실행하지 마세요.
+
+인덱스는 저장된 청크 수가 맞을 때만 재사용합니다. 최초 저장이 중단되거나 일부만 저장됐다면 다음 질문에서 다시 구축합니다. 512토큰을 넘는 긴 문서 절은 작은 청크로 나누며 표 헤더를 유지합니다. 질문은 2,000자 이내이면서 `query:` 접두사와 특수 토큰을 포함해 512토큰 이하여야 합니다. 초과하면 API 호출 전에 질문을 나누도록 안내합니다.
+
+등록된 Mock 파일이 누락되거나 UTF-8로 읽을 수 없으면 모델 호출 전에 문서 구성 오류를 표시합니다. 이 오류에는 제한된 문서의 파일명이나 경로를 표시하지 않습니다. 등록 파일을 복구한 뒤 다시 질문하세요.
+
+### 역할과 문서
+
+| 주제 | 예제 문서 | 일반 직원 | 인사팀 | 게스트 |
+|---|---|---|---|---|
+| A 서비스 운영 | [서비스 정책](examples/mock-service-policy.md) | 허용 | 허용 | 거부 |
+| B 인사 운영 | [인사 정책](examples/mock-hr-policy.md) | 거부 | 허용 | 거부 |
+| C 공개 이용 | [공개 안내](examples/mock-public-guide.md) | 허용 | 허용 | 허용 |
+
+권한은 서버의 `policy_catalog.py`에 선언하며 모델이 변경할 수 없습니다. 주제별 검색 전에 권한을 확인하고 Qdrant에도 역할·주제·문서 ID 필터를 적용합니다. 허용하지 않은 문서의 본문·파일명·출처 ID는 모델 요청에 포함하지 않습니다. 분류기에는 질문과 공개 주제 설명만 전달합니다.
+
+화면의 역할 선택은 **인증을 대신하는 실습 장치**입니다. 실제 서비스에서는 로그인 세션의 신뢰할 수 있는 역할과 서버 ACL을 연결해야 합니다. 예제 자체는 공개 Mock 파일이므로 실제 기밀 문서를 Git에 올리지 마세요.
+
+### 화면에서 확인하기
+
+- `프로젝트 복구 기간과 급여 오류 접수 마감을 알려줘.`: 일반 직원은 복구만, 인사팀은 둘 다, 게스트는 모두 거부합니다. 분류 투표 `AB / AC / BA`는 `AB`로 합의합니다.
+- `게스트 체험 시간과 프로젝트 복구 기간을 알려줘.`: 게스트는 체험 30분만 답하고 복구 항목은 거부합니다.
+- `이것은 어떻게 해?`: 합의가 없으므로 질문을 다시 적도록 안내합니다.
+
+화면에는 최종 통과 답변·출처, 분류 투표 JSON, 항목별 평가 JSON, 호출 수·응답 시간이 표시됩니다. 고정 응답은 검색 근거 발췌와 미리 정한 판정을 사용합니다. 인사 항목은 첫 평가 실패 후 수정 통과를 재현합니다. 보류된 초안은 최종 답변으로 표시하지 않습니다. 다른 항목이 수정돼도 먼저 통과한 답변은 그대로 유지합니다.
+
+### 실제 API 모드
+
+환경변수 또는 Git에서 제외된 프로젝트 `.env`에 다음 값을 설정하고 화면에서 **실제 OpenAI + Claude API**를 선택합니다. 환경변수가 `.env`보다 우선합니다. `.env.example`은 빈 키 템플릿입니다.
+
+```dotenv
+OPENAI_API_KEY=
+OPENAI_MODEL=gpt-4.1-mini
+ANTHROPIC_API_KEY=
+CLAUDE_MODEL=claude-haiku-4-5
+```
+
+OpenAI는 분류·생성·수정, Claude는 항목별 평가를 담당합니다. 실제 API 모드는 비용이 발생하며 질문과 허용된 근거·초안을 외부 API로 전달합니다. 양쪽 키가 모두 없으면 시작하지 않습니다. JSON·인용·평가 판정이 잘못되거나 API 오류가 나면 해당 항목을 실패로 처리하고, 최대 한 번 수정 후에도 통과하지 못하면 보류합니다. 자동 네트워크 재시도는 하지 않습니다.
+
+### 테스트와 JSON 평가
+
+```bash
+uv pip install -r requirements-dev.txt
+python -m pytest -q
+python evaluate_policy.py
+# 선택: 양쪽 API 키 필요, 실제 비용 발생
+python evaluate_policy.py --live
+```
+
+[테스트 질문 15개](examples/policy-test-questions.json)는 역할별 정답·거부·부분 답변·모호한 질문을 포함합니다. 별도 단위 테스트는 합의 실패, 변조된 출처, 권한 없는 검색 결과 차단, 평가 불가·수정 재실패·역할 전환도 검증합니다.
+
+평가 명령은 분류 정확도, 부분 답변 성공률, 첫 평가 통과율, 수정 후 통과율, 권한 없는 문서 노출 건수, 차단 건수, 모델 호출 수, 응답 시간(전체/평균/최대/질문별)을 JSON으로 출력합니다. 비율은 분자·분모를 포함하며 대상이 없으면 `null`입니다. 고정 응답 지표는 **실제 LLM의 정확도·보안 성능을 입증하지 않습니다**. 정의와 구조는 [흐름/평가 안내](docs/POLICY_WORKFLOW.md)를 참고하세요.
+
+기존 본인 자료 검색 실습은 `legacy_app.py`, `rag.py`, `evaluate.py`로 유지합니다. 아래 안내는 이 기존 경로에 적용되며, 역할별 ACL이 필요한 문서는 새 워크플로에 명시적으로 등록하세요.
+
+---
+
+## 기존 단일 Claude RAG · 본인 자료 사용 안내
 
 자신의 Markdown·텍스트 자료를 넣어 검색과 근거 기반 답변을 실습합니다.
 
@@ -67,7 +142,7 @@ macOS / Linux:
 mkdir -p data
 cp -n examples/mock-service-policy.md data/mock-service-policy.md
 python ingest.py
-python -m streamlit run app.py
+python -m streamlit run legacy_app.py
 ```
 
 Windows PowerShell:
@@ -78,7 +153,7 @@ if (-not (Test-Path data/mock-service-policy.md)) {
     Copy-Item examples/mock-service-policy.md data/mock-service-policy.md
 }
 python ingest.py
-python -m streamlit run app.py
+python -m streamlit run legacy_app.py
 ```
 
 http://127.0.0.1:8501 에서 다음 질문으로 실습할 수 있습니다.
@@ -99,7 +174,7 @@ http://127.0.0.1:8501 에서 다음 질문으로 실습할 수 있습니다.
 
 ```text
 프로젝트/
-├── app.py
+├── legacy_app.py
 ├── ingest.py
 ├── rag.py
 ├── examples/
@@ -152,7 +227,7 @@ python ingest.py
 ## 4. API 키 없이 검색 실습
 
 ```bash
-python -m streamlit run app.py
+python -m streamlit run legacy_app.py
 ```
 
 http://127.0.0.1:8501 에서 기본값인 **검색만 · API 키 불필요**를 선택합니다. 위 가상 예시로는 “고객 지원은 언제 이용할 수 있나요?”라고 질문할 수 있습니다. 검색된 원문·제목 경로·파일명·유사도 점수를 확인하세요. 유사도 점수는 정답 확률이 아닙니다.
@@ -244,7 +319,7 @@ git check-ignore data/my-policy.md .env .models/model_quantized.onnx
 | `embeddings.py` | Python ONNX Runtime 임베딩 |
 | `ingest.py` | 사용자 파일 발견, 분할, Qdrant 적재 |
 | `rag.py` | 검색, Claude 요청, 구조화 응답·인용 검증 |
-| `app.py` | 검색·답변·원문 화면 |
+| `legacy_app.py` | 검색·답변·원문 화면 |
 | `evaluate.py` | 사용자 평가셋 실행 |
 
 [자료 이용 안내](NOTICE.md) · [수업 참고](docs/REFERENCES.md) · [검증 안내](docs/VALIDATION.md) · [순서도](docs/flowchart.svg)
