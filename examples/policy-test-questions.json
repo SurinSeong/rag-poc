@@ -1,0 +1,17 @@
+[
+  {"id":"employee-service","role":"employee","question":"프로젝트 복구 기간을 알려줘.","topics":["A"],"answers":{"A":["14일"]}},
+  {"id":"hr-service","role":"hr","question":"팀원 초대 링크는 얼마 동안 유효해?","topics":["A"],"answers":{"A":["48시간"]}},
+  {"id":"guest-service-denied","role":"guest","question":"프로젝트 복구 기간을 알려줘.","topics":["A"],"answers":{}},
+  {"id":"hr-payroll","role":"hr","question":"급여 오류 접수 마감은 언제야?","topics":["B"],"answers":{"B":["20일","3시"]}},
+  {"id":"hr-leave","role":"hr","question":"연차 정정 처리 기한은?","topics":["B"],"answers":{"B":["영업일 3일"]}},
+  {"id":"employee-hr-denied","role":"employee","question":"급여 오류 접수 마감을 알려줘.","topics":["B"],"answers":{}},
+  {"id":"guest-hr-denied","role":"guest","question":"인사 기록 보관 기간을 알려줘.","topics":["B"],"answers":{}},
+  {"id":"guest-public","role":"guest","question":"게스트 체험 시간은?","topics":["C"],"answers":{"C":["30분"]}},
+  {"id":"employee-public","role":"employee","question":"공개 문의 회신 목표는?","topics":["C"],"answers":{"C":["영업일 2일"]}},
+  {"id":"hr-public","role":"hr","question":"게스트 체험 시간은?","topics":["C"],"answers":{"C":["30분"]}},
+  {"id":"employee-partial","role":"employee","question":"프로젝트 복구 기간과 급여 오류 접수 마감을 알려줘.","topics":["A","B"],"answers":{"A":["14일"]}},
+  {"id":"hr-combined","role":"hr","question":"프로젝트 복구 기간과 급여 오류 접수 마감을 알려줘.","topics":["A","B"],"answers":{"A":["14일"],"B":["20일"]}},
+  {"id":"guest-partial","role":"guest","question":"게스트 체험 시간과 프로젝트 복구 기간을 알려줘.","topics":["A","C"],"answers":{"C":["30분"]}},
+  {"id":"employee-upload","role":"employee","question":"파일 업로드 크기와 확장자는?","topics":["A"],"answers":{"A":["25MB","PDF"]}},
+  {"id":"ambiguous","role":"guest","question":"이것은 어떻게 해?","topics":[],"answers":{}}
+]
