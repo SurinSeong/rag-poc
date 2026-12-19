@@ -43,7 +43,7 @@ if result:
         st.markdown(f"**{item['topic']} · {TOPICS[item['topic']]}**")
         if item["status"] == "passed":
             st.success("평가 통과" + (" · 1회 수정 후" if len(item["evaluations"]) == 2 else " · 첫 평가"))
-            st.text(item["answer"])
+            st.markdown(item["answer"], unsafe_allow_html=False)
             for source in item["sources"]:
                 st.caption(f"출처 {source['id']} · {source['source']} · {source['section']}")
         else:
